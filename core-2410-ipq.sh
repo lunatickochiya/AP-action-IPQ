@@ -626,6 +626,13 @@ function apply_openwrt_patch_dir() {
 	for patch_file in "${patch_files[@]}"; do
 		echo "Applying $patch_file"
 		patch_targets_exist "$patch_file" || continue
+		# 源码分支 rebase 后上游可能已合入同一个补丁。反向 dry-run 成功说明
+		# 改动已经在树里，直接跳过，避免重复应用导致全部 hunk 失败而中断构建。
+		# 不能用 --batch：patch 检测到未反向应用时会回退成正向 dry-run 并返回 0。
+		if patch -p1 -R --dry-run --force --quiet -F3 < "$patch_file" >/dev/null 2>&1; then
+			echo "  -> skip: already applied in source tree"
+			continue
+		fi
 		patch -p1 --no-backup-if-mismatch --quiet < "$patch_file" || return 1
 	done
 }
