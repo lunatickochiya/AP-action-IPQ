@@ -72,23 +72,56 @@ add_sd_server 'AliDNS' '223.5.5.5'
 add_sd_server 'DNSPod' '119.29.29.29'
 uci commit smartdns
 
-# Optional: if a Passwall host exposes a DNS port that resolves foreign names
-# through the proxy, add it as the gfwlist upstream and restore the gfwlist
-# rule.  The gfwlist file must exist (it can be uploaded via LuCI or restored
-# from the old firmware):
-#
-#   uci add smartdns server
-#   uci set smartdns.@server[-1].name='Passwall'
-#   uci set smartdns.@server[-1].ip='192.168.17.x'
-#   uci set smartdns.@server[-1].port='xxxx'
-#   uci set smartdns.@server[-1].type='udp'
-#   uci set smartdns.@server[-1].server_group='gfwlist'
-#   uci set smartdns.@server[-1].exclude_default_group='1'
-#   uci set smartdns.@server[-1].enabled='1'
-#   uci add smartdns domain-rule
-#   uci set smartdns.@domain-rule[-1].server_group='gfwlist'
-#   uci set smartdns.@domain-rule[-1].forwarding_domain_set_file='/etc/smartdns/domain-set/gfwlist.conf'
-#   uci commit smartdns
-#   /etc/init.d/smartdns restart
+# If MosDNS is part of this image, make it the default LAN resolver and keep
+# SmartDNS as a disabled fallback.  Port 6053 is kept so existing Passwall
+# clients keep working without changing their DNS setting.
+if [ -f /etc/config/mosdns ] && [ -x /etc/init.d/mosdns ]; then
+	sed -i 's/^START=.*/START=18/' /etc/init.d/mosdns
+
+	# IPv6: MosDNS listens dual-stack and domestic AAAA is returned.
+	# Keep prefer_ipv4=1 for foreign names: polluted upstreams return
+	# 2001::1 (Teredo) for Google/YouTube, which is worse than IPv4 fallback.
+	# reject_type65=1 avoids poisoned HTTPS (type 65) hints as well.
+	uci -q batch <<-EOF
+		set mosdns.config.enabled='1'
+		set mosdns.config.listen_port='6053'
+		set mosdns.config.listen_address='0.0.0.0'
+		set mosdns.config.redirect='1'
+		set mosdns.config.local_dns_redirect='0'
+		set mosdns.config.cache='1'
+		set mosdns.config.cache_size='8000'
+		set mosdns.config.bootstrap_dns='119.29.29.29'
+		set mosdns.config.geo_auto_update='0'
+		set mosdns.config.dns_leak='0'
+		set mosdns.config.prefer_ipv4='1'
+		set mosdns.config.prefer_ipv4_cn='0'
+		set mosdns.config.reject_type65='1'
+		set mosdns.config.log_level='error'
+		set mosdns.config.stream_media_dns='114.114.114.114'
+		commit mosdns
+	EOF
+
+	# 114.114.114.119 / 114.114.115.119 return clean Google and GitHub
+	# answers on this line; the plain .114/.115 nodes still help other
+	# foreign names.  Public foreign DNS (8.8.8.8, 1.1.1.1, 9.9.9.9,
+	# 208.67.222.222, ...) were tested and all return poisoned answers,
+	# so they are intentionally not enabled here.
+	uci -q delete mosdns.config.remote_dns
+	uci -q add_list mosdns.config.remote_dns='114.114.114.114'
+	uci -q add_list mosdns.config.remote_dns='114.114.115.115'
+	uci -q add_list mosdns.config.remote_dns='114.114.114.119'
+	uci -q add_list mosdns.config.remote_dns='114.114.115.119'
+	uci -q commit mosdns
+
+	uci -q set dhcp.@dnsmasq[0].filter_aaaa='0'
+	uci -q set dhcp.@dnsmasq[0].filter_a='0'
+	uci -q commit dhcp
+
+	uci -q set smartdns.@smartdns[0].enabled='0'
+	uci -q commit smartdns
+	rm -f /etc/rc.d/S75mosdns
+	/etc/init.d/mosdns enable
+	[ -x /etc/init.d/smartdns ] && /etc/init.d/smartdns disable
+fi
 
 exit 0
