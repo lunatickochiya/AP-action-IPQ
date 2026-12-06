@@ -347,7 +347,10 @@ endef
 define Package/autoset-uci-ipq/install
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/def_uci/zzz-autoset-ipq $(1)/etc/uci-defaults/zz99-autoset
+	$(INSTALL_BIN) ./files/def_uci/zzz-autoset-ap8220 $(1)/etc/uci-defaults/zz99-autoset-ap8220
 	$(INSTALL_BIN) ./files/def_uci/998-wireless-set $(1)/etc/uci-defaults/z998-wireless
+	$(INSTALL_DIR) $(1)/etc/sysctl.d
+	$(INSTALL_CONF) ./files/etc/sysctl.d/99-autoset-ipq.conf $(1)/etc/sysctl.d/
 	$(INSTALL_DIR) $(1)/sbin
 	$(INSTALL_BIN) ./files/arm/usage $(1)/sbin/usage
 endef
